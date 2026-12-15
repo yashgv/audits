@@ -1,0 +1,562 @@
+The six programs below use the original stubs and the examples in answers.txt.
+The full exam questions were unavailable. Check the stated assumptions against
+the question sheet, especially the output format, constants and boundary rules.
+
+Copy each section into its own .c file on Sciprog. For example:
+
+    gcc -std=c99 -Wall -Wextra -pedantic q1.c -o q1 -lm
+    ./q1
+
+==================== q1.c ====================
+#include <stdio.h>
+
+/*
+ * shift rotates y one place to the left, giving
+ * {-2.0, 3.0, 0.5, -1.0, 4.0, 1.5}.
+ *
+ * scale starts at y[3] and doubles y[3] and y[4]. The assignment p = NULL
+ * in shift and the increment p++ in scale affect each function's local
+ * copy of the pointer. The caller's r still points at y[3].
+ *
+ * Output (there is a trailing space on the first line):
+ * -2.0 3.0 0.5 -2.0 8.0 1.5
+ * -2.0
+ */
+
+/*
+ * Include both endpoints. After the shift and scale, the range [0, 5]
+ * contains 3.0, 0.5 and 1.5, so the count is 3 and the sum is 5.0.
+ */
+int count_in_range(double *a, int n, double lo, double hi, double *sum)
+{
+    int count = 0;
+    double total = 0.0;
+
+    for (int i = 0; i < n; i++)
+    {
+        if (a[i] >= lo && a[i] <= hi)
+        {
+            total += a[i];
+            count++;
+        }
+    }
+
+    if (sum != NULL)
+        *sum = total;
+    return count;
+}
+
+void shift(double *p, int n)
+{
+    if (n <= 1)
+        return;
+
+    double first = p[0];
+
+    for (int i = 0; i < n - 1; i++)
+        *(p + i) = *(p + i + 1);
+
+    p[n - 1] = first;
+    p = NULL;
+}
+
+void scale(double *p, double s)
+{
+    *p *= s;
+    p++;
+    *p *= s;
+}
+
+int main(void)
+{
+    double y[6] = {1.5, -2.0, 3.0, 0.5, -1.0, 4.0};
+    double *r = &y[3];
+
+    shift(y, 6);
+    scale(r, 2.0);
+
+    for (int i = 0; i < 6; i++)
+        printf("%.1f ", y[i]);
+
+    printf("\n%.1f\n", *r);
+    return 0;
+}
+==================== q2.c ====================
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct
+{
+    int day;
+    double temperature;
+    double rainfall;
+} Reading;
+
+/*
+ * Assume a day is wet at 0.1 mm or more. Thus the 0.05 mm reading
+ * counts as dry. A dry spell is a run of consecutive array entries.
+ */
+static const double wet_cutoff = 0.1;
+
+int longest_dry_spell(Reading r[], int n)
+{
+    int longest = 0;
+    int current = 0;
+
+    for (int i = 0; i < n; i++)
+    {
+        if (r[i].rainfall < wet_cutoff)
+        {
+            current++;
+            if (current > longest)
+                longest = current;
+        }
+        else
+            current = 0;
+    }
+
+    return longest;
+}
+
+/*
+ * Return a heap-allocated copy of the wet readings in their original order.
+ * The caller frees it. NULL with count 0 means no matches. NULL with a
+ * positive count means allocation failed.
+ */
+Reading *wet_days(Reading r[], int n, int *count)
+{
+    *count = 0;
+    for (int i = 0; i < n; i++)
+        if (r[i].rainfall >= wet_cutoff)
+            (*count)++;
+
+    if (*count == 0)
+        return NULL;
+
+    Reading *wet = calloc((size_t)*count, sizeof *wet);
+    if (wet == NULL)
+        return NULL;
+
+    int j = 0;
+    for (int i = 0; i < n; i++)
+        if (r[i].rainfall >= wet_cutoff)
+            wet[j++] = r[i];
+
+    return wet;
+}
+
+void print_reading(const Reading *r)
+{
+    printf("Day %d: %.1f C, %.2f mm\n", r->day, r->temperature, r->rainfall);
+}
+
+int main(void)
+{
+    Reading week[7] = {
+        {1, 12.4, 0.0},
+        {2, 13.1, 0.0},
+        {3, 11.8, 6.2},
+        {4, 14.2, 0.0},
+        {5, 15.0, 0.05},
+        {6, 13.6, 0.0},
+        {7, 12.9, 8.4}
+    };
+
+    for (int i = 0; i < 7; i++)
+        print_reading(&week[i]);
+
+    printf("Longest dry spell: %d days\n", longest_dry_spell(week, 7));
+
+    int count;
+    Reading *wet = wet_days(week, 7, &count);
+    if (wet == NULL && count > 0)
+    {
+        fprintf(stderr, "Could not allocate wet readings.\n");
+        return EXIT_FAILURE;
+    }
+
+    printf("Wet days: %d\n", count);
+    for (int i = 0; i < count; i++)
+        print_reading(&wet[i]);
+
+    free(wet);
+    return EXIT_SUCCESS;
+}
+==================== q3.c ====================
+#include <stdio.h>
+#include <math.h>
+
+/*
+ * In C, ^ is bitwise XOR and requires integer operands. Use x * x to
+ * square a double. The sample points must also be doubles, since an
+ * int would discard the fractional part of a + i*h.
+ */
+double f(double x)
+{
+    return 4.0 / (1.0 + x * x);
+}
+
+/*
+ * n subintervals of width h give n + 1 sample points. Each interior
+ * sample appears in two adjacent trapezoids and gets unit weight.
+ * Each endpoint appears only once and gets half weight.
+ */
+double trapezoid(double (*func)(double), double a, double b, int n)
+{
+    if (n <= 0 || !func)
+        return NAN;
+
+    double h = (b - a) / n;
+    double sum = 0.5 * (func(a) + func(b));
+
+    for (int i = 1; i < n; i++)
+        sum += func(a + i * h);
+
+    return h * sum;
+}
+
+int main(void)
+{
+    /*
+     * The exact integral is 4 * (atan(1) - atan(0)) = pi.
+     * With 50 subintervals the estimate is 3.1415259869, about
+     * 6.667e-5 below pi. For a smooth integrand, the composite
+     * trapezoidal rule has an error of order h squared.
+     */
+    printf("Integral = %.10f\n", trapezoid(f, 0.0, 1.0, 50));
+    return 0;
+}
+==================== q4.c ====================
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/*
+ * Example assumptions for the unspecified model and inputs:
+ * P' = r*P*(1 - P/K), with r = 0.5, K = 100 and P(0) = 10.
+ * Measure maximum absolute error at the numerical time points over
+ * [0, 20], shortening the last step if needed.
+ * For sufficiently small steps, halving dt roughly halves the error
+ * with Euler's method and reduces it to about a quarter with Heun's.
+ */
+static const double r = 0.5;
+static const double K = 100.0;
+static const double P0 = 10.0;
+static const double T = 20.0;
+
+double growth_rate(double P)
+{
+    return r * P * (1.0 - P / K);
+}
+
+double euler_advance(double P, double dt)
+{
+    return P + dt * growth_rate(P);
+}
+
+/* Heun's method averages the current slope and the predicted slope. */
+double heun_advance(double P, double dt)
+{
+    double slope = growth_rate(P);
+    double predicted = P + dt * slope;
+    return P + 0.5 * dt * (slope + growth_rate(predicted));
+}
+
+static double exact_population(double t)
+{
+    return K / (1.0 + (K / P0 - 1.0) * exp(-r * t));
+}
+
+double max_error(double (*step)(double, double), double dt)
+{
+    if (!step || !isfinite(dt) || dt <= 0.0)
+        return NAN;
+
+    double P = P0;
+    double worst = 0.0;
+    double t = 0.0;
+
+    for (double i = 1.0; t < T; i++)
+    {
+        double next = fmin(i * dt, T);
+        if (next <= t)
+            return NAN;
+
+        P = step(P, next - t);
+        if (!isfinite(P))
+            return INFINITY;
+
+        t = next;
+        worst = fmax(worst, fabs(P - exact_population(t)));
+    }
+
+    return worst;
+}
+
+int main(void)
+{
+    printf("%10s %14s %14s\n", "dt", "Euler error", "Heun error");
+
+    for (double dt = 0.1; dt > 0.001; dt /= 2.0)
+        printf("%10.5f %14.6e %14.6e\n", dt,
+               max_error(euler_advance, dt), max_error(heun_advance, dt));
+
+    return EXIT_SUCCESS;
+}
+==================== q5.c ====================
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct
+{
+    double x;
+    double y;
+    double vx;
+    double vy;
+    double radius;
+} Ball;
+
+double distance_squared(Ball *a, Ball *b)
+{
+    double dx = a->x - b->x;
+    double dy = a->y - b->y;
+    return dx * dx + dy * dy;
+}
+
+/* Count each unordered pair once. Exact tangency does not overlap. */
+int count_overlaps(Ball b[], int n)
+{
+    int count = 0;
+
+    for (int i = 0; i < n; i++)
+    {
+        for (int j = i + 1; j < n; j++)
+        {
+            double radii = b[i].radius + b[j].radius;
+            if (distance_squared(&b[i], &b[j]) < radii * radii)
+                count++;
+        }
+    }
+
+    return count;
+}
+
+/*
+ * Clamp a centre to its permitted range after a step. Reverse and
+ * scale the normal velocity only if it points toward the wall.
+ */
+static void bounce(double *position, double *velocity, double lo, double hi,
+                   double e)
+{
+    if (lo == hi)
+    {
+        *position = lo;
+        *velocity = 0.0;
+    }
+    else if (*position <= lo)
+    {
+        *position = lo;
+        if (*velocity < 0.0)
+            *velocity *= -e;
+    }
+    else if (*position >= hi)
+    {
+        *position = hi;
+        if (*velocity > 0.0)
+            *velocity *= -e;
+    }
+}
+
+/*
+ * Example assumptions: the square is [0, L] by [0, L], up is positive y,
+ * g is nonnegative, and 0 <= e <= 1. Each radius fits in the box.
+ * Use semi-implicit Euler: update velocity first, then position.
+ * This fixed-step model handles wall bounces. Ball pairs are counted
+ * separately, and the step does not apply ball-ball collision impulses.
+ */
+void step_balls(Ball b[], int n, double dt, double L, double g, double e)
+{
+    for (int i = 0; i < n; i++)
+    {
+        Ball *ball = &b[i];
+        double lo = ball->radius;
+        double hi = L - ball->radius;
+
+        ball->vy -= g * dt;
+        ball->x += ball->vx * dt;
+        ball->y += ball->vy * dt;
+
+        bounce(&ball->x, &ball->vx, lo, hi, e);
+        bounce(&ball->y, &ball->vy, lo, hi, e);
+    }
+}
+
+int main(void)
+{
+    enum { n = 10, last_step = 5000, report_every = 1000 };
+    const double L = 10.0;
+    const double g = 9.81;
+    const double e = 0.9;
+    const double dt = 0.001;
+    Ball balls[n];
+
+    srand(1);
+    for (int i = 0; i < n; i++)
+    {
+        double radius = 0.3;
+        double span = L - 2.0 * radius;
+
+        balls[i].radius = radius;
+        balls[i].x = radius + span * (rand() / (double)RAND_MAX);
+        balls[i].y = radius + span * (rand() / (double)RAND_MAX);
+        balls[i].vx = -2.0 + 4.0 * (rand() / (double)RAND_MAX);
+        balls[i].vy = -2.0 + 4.0 * (rand() / (double)RAND_MAX);
+    }
+
+    printf("t = %.1f  overlaps = %d\n", 0.0, count_overlaps(balls, n));
+    for (int step = 1; step <= last_step; step++)
+    {
+        step_balls(balls, n, dt, L, g, e);
+        if (step % report_every == 0)
+            printf("t = %.1f  overlaps = %d\n", step * dt,
+                   count_overlaps(balls, n));
+    }
+
+    return EXIT_SUCCESS;
+}
+==================== q6.c ====================
+#include <stdio.h>
+#include <stdlib.h>
+
+/*
+ * Example assumptions: Conway's Game of Life uses dead cells outside
+ * the board. seed_board starts each cell alive with about 30% probability,
+ * and next_generation returns the number of live cells in the new board.
+ */
+
+void destroy_board(int **G, int nr)
+{
+    if (G == NULL)
+        return;
+
+    for (int row = 0; row < nr; row++)
+        free(G[row]);
+
+    free(G);
+}
+
+int **make_board(int nr, int nc)
+{
+    if (nr <= 0 || nc <= 0)
+        return NULL;
+
+    int **G = calloc((size_t)nr, sizeof *G);
+    if (G == NULL)
+        return NULL;
+
+    for (int row = 0; row < nr; row++)
+    {
+        G[row] = calloc((size_t)nc, sizeof *G[row]);
+        if (G[row] == NULL)
+        {
+            destroy_board(G, row);
+            return NULL;
+        }
+    }
+
+    return G;
+}
+
+void seed_board(int **G, int nr, int nc, int seed)
+{
+    srand((unsigned int)seed);
+
+    for (int row = 0; row < nr; row++)
+        for (int col = 0; col < nc; col++)
+            G[row][col] = rand() % 100 < 30;
+}
+
+/*
+ * Use distinct input and output boards so every cell is updated
+ * from the same old generation. Count all eight surrounding cells
+ * within the board. A live cell survives with 2 or 3 neighbours,
+ * and a dead cell is born with exactly 3.
+ */
+int next_generation(int **G, int **Gnew, int nr, int nc)
+{
+    int live = 0;
+
+    for (int row = 0; row < nr; row++)
+    {
+        for (int col = 0; col < nc; col++)
+        {
+            int neighbours = 0;
+
+            for (int dr = -1; dr <= 1; dr++)
+            {
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    int r = row + dr;
+                    int c = col + dc;
+
+                    if ((dr != 0 || dc != 0) &&
+                        r >= 0 && r < nr && c >= 0 && c < nc)
+                        neighbours += G[r][c] != 0;
+                }
+            }
+
+            Gnew[row][col] = neighbours == 3 ||
+                            (G[row][col] != 0 && neighbours == 2);
+            live += Gnew[row][col];
+        }
+    }
+
+    return live;
+}
+
+static void print_board(int **G, int nr, int nc)
+{
+    for (int row = 0; row < nr; row++)
+    {
+        for (int col = 0; col < nc; col++)
+            putchar(G[row][col] ? '#' : '.');
+
+        putchar('\n');
+    }
+}
+
+int main(void)
+{
+    const int nr = 10;
+    const int nc = 20;
+    const int seed = 7;
+    const int generations = 5;
+
+    int **current = make_board(nr, nc);
+    int **next = make_board(nr, nc);
+    if (current == NULL || next == NULL)
+    {
+        fprintf(stderr, "Could not allocate boards.\n");
+        destroy_board(current, nr);
+        destroy_board(next, nr);
+        return EXIT_FAILURE;
+    }
+
+    seed_board(current, nr, nc, seed);
+
+    for (int g = 1; g <= generations; g++)
+    {
+        int live = next_generation(current, next, nr, nc);
+        int **temp = current;
+        current = next;
+        next = temp;
+
+        printf("Generation %d: %d alive\n", g, live);
+    }
+
+    print_board(current, nr, nc);
+    destroy_board(current, nr);
+    destroy_board(next, nr);
+    return EXIT_SUCCESS;
+}
+
